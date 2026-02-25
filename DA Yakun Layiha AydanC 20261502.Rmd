@@ -1,0 +1,773 @@
+---
+title: "Yekun Layihə"
+author: "Aydan Cavadova"
+date: "2026-02-11"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    css: style.css 
+
+---
+<script>
+   $(document).ready(function() {
+    $head = $('#header');
+    $head.prepend('<img src=\"https://www.aztu.edu.az/sub_site/assets/dist/img/logo-footerr.png\"style=\"float: right;width: 300px;\"/>')
+    });
+</script>
+
+## Setup
+
+> Tələb ediləcək paketləri aktivləşdirin
+
+```{r setup, echo=T, include=T, warning=F, error=F, message=F}
+
+library(dplyr)
+library(readr)
+library(data.table)
+library(xlsx)
+library(readxl)
+library(ggplot2)
+library(plotly)
+library(kableExtra)
+library(DT)
+library(questionr)
+library(lubridate)
+library(stringr)
+library(janitor)
+library(RMariaDB)
+library(mailR)
+library(rmarkdown)
+library(knitr)
+library(htmltools)
+library(htmlwidgets)
+library(reshape2)
+library(tidyr)
+library(scales)
+library(stringdist)
+library(purrr)
+library(skimr)
+library(here)
+
+final_my_clean_data = readRDS("C:/Users/ASUS/OneDrive/Desktop/R/final_my_clean_data.rds")
+
+my_data=read_rds("C:/Users/ASUS/OneDrive/Desktop/R/qara.rds")
+
+my_data$product_type[my_data$product_type == "UNKNOWN"] <- NA
+
+```
+
+## Deskriptiv Təhlil
+
+
+>Statistik Xülasə
+
+
+```{r t1, echo=T, include=T, warning=F, error=F, message=F}
+
+summary(my_data)
+
+
+```
+
+
+>Dəyişənlərin İcmalı
+
+```{r icmal, echo=T, include=T, warning=F, error=F, message=F}
+
+glimpse(my_data)
+
+
+```
+
+
+**Şərh**Ümumilikdə xam datada 9,812,609 qeyd mövcuddur və satışlar 19 Aprel - 31 May 2024 tarixlərini əhatə edir. Bu bazada ən qeyri-adi məqam Cümə günüdür ki, 3,322,481 satışla (ümumi satışın 34%-i) digər günləri kəskin üstələyir. Datanın təmizlənməmiş versiyasında vahid qiymət 132,300, satış miqdarı isə 300,000 kimi pərakəndə ticarət məntiqinə sığmayan sistem xətaları və anomaliyalar müşahidə olunur. Product_type və profit_margin sütunlarında 9372219 sayda (NA)dəyər aşkar edilmişdir və mövcud olan marja göstəriciləri -2.6 ilə +1.1 arasında anomal şəkildə dəyişir. Bir qəbzin orta məbləği 11.23 olsa da, maksimum məbləğin 1.2 milyon olması bazanın ciddi yanlışlar olduğunu sübut edir.
+
+
+>Sütunlar və onalrın tipləri
+
+```{r data_tanitim, echo=T, include=T, warning=F, error=F, message=F}
+
+library(knitr)
+library(kableExtra)
+
+
+# Sütunların siyahısını və tiplərini dinamik götürürük
+data_info <- data.frame(
+  "Sütun_Adı" = colnames(my_data),
+  "Tip" = sapply(final_my_clean_data, class)
+)
+
+kable(data_info, caption = "Data Strukturunun Siyahısı") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"))
+
+```
+
+
+
+```{r na_analizi_cedvel, echo=T, warning=F}
+
+na_cedveli <- as.data.frame(colSums(is.na(my_data)))
+
+
+```
+
+
+
+**Ümumi məlumat**:Ümumilikdə clean olunmuş datada 433,673 qeyd (tranzaksiya) var. atışlar 19 Aprel 2024 tarixində başlayıb və 31 May 2024 tarixində bitib, Ən diqqətçəkən məqam Cümə (Friday) günüdür. Cümə günü 150,036 satışla Müştərilərin çoxu adətən 2 ədəd məhsul alır (Median = 2.000).Minimum qiymət 1.00, median isə 3.10-dur.
+
+Maksimum vahid qiymətin 1500 olması məhsul çeşidinin çox geniş olduğunu (ucuz məişət mallarından bahalı elektronika və ya mebelə qədər) göstərir.Bir qəbzin orta məbləği 8.16, medianı isə 6.36-dır.
+
+Maksimum satış məbləği 3000 vahid təşkil edir. Marja -63% ilə +65% arasında dəyişir.Orta marja 23.99% (təxminən 24%) təşkil edir. Bu, pərakəndə ticarət üçün sağlam və normal bir göstəricidir.Satışların təxminən 35%-i təkcə Cümə gününə düşür.
+
+
+
+## Anomaliyalar
+
+
+>Kateqoriyalara görə satış həcmi
+
+
+
+```{r t2, echo=T, include=T, warning=F, error=F, message=F}
+
+my_data <- readRDS("C:/Users/ASUS/OneDrive/Desktop/R/qara.rds")
+
+df_clean <- my_data %>%
+  mutate(
+    p_type = ifelse(is.na(product_type), "NA", product_type)
+  )
+
+summary_sales <- df_clean %>%
+  group_by(p_type) %>%
+  summarise(total_val = sum(Total, na.rm = TRUE), .groups = "drop")
+
+ggplot(summary_sales, aes(x = p_type, y = total_val, fill = p_type)) +
+  geom_col(width = 0.7, show.legend = FALSE) +
+
+    geom_text(aes(label = scales::comma(total_val)), vjust = -0.5, size = 3.5) +
+
+    scale_fill_manual(values = c(
+    "FOOD" = "#2ecc71",      # Yaşıl
+    "NON-FOOD" = "#3498db",  # Mavi
+    "NA" = "#e74c3c"         # Qırmızı (Anomaliyanı göstərmək üçün)
+  )) +
+
+    scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Məhsul Kateqoriyaları üzrə Satışın Strukturu",
+    x = "Kateqoriya",
+    y = "Cəmi Satış Məbləği"
+  ) +
+  theme_light()
+
+```
+
+
+> Kateqoriyalara görə satış sayı
+
+
+```{r t3, echo=T, include=T, warning=F, error=F, message=F}
+
+summary_counts <- df_clean %>%
+  group_by(p_type) %>%
+  summarise(row_count = n(), .groups = "drop") # n() funksiyası sətirləri sayır
+
+ggplot(summary_counts, aes(x = p_type, y = row_count, fill = p_type)) +
+  geom_col(width = 0.7, show.legend = FALSE) +
+
+    geom_text(aes(label = scales::comma(row_count)), vjust = -0.5, size = 3.5) +
+  scale_fill_manual(values = c(
+    "FOOD" = "#27ae60",      # Tünd Yaşıl
+    "NON-FOOD" = "#2980b9",  # Tünd Mavi
+    "NA" = "#c0392b"         # Tünd Qırmızı
+  )) +
+  scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Məhsul Kateqoriyaları üzrə Satış sayı",
+    x = "Kateqoriya",
+    y = "Sətir (Qeyd) Sayı"
+  ) +
+  theme_light()
+ 
+```
+ 
+ >Həftənin günlərinə görə satış analizi
+
+```{r t11, echo=T, include=T, warning=F, error=F, message=F}
+
+daily_bar_data <- final_my_clean_data %>%
+  mutate(weekday = lubridate::wday(rec_date, label = TRUE, abbr = FALSE, week_start = 1)) %>%
+  group_by(weekday) %>%
+  summarise(total_sales = sum(Total, na.rm = TRUE), .groups = "drop")
+
+ggplot(daily_bar_data, aes(x = weekday, y = total_sales, fill = total_sales)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = scales::comma(total_sales)), vjust = -0.5, size = 4, fontface = "bold") +
+  scale_fill_gradient(low = "#81ecec", high = "#0984e3") +
+  scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0, 0.2))) +
+  labs(
+    title = "Həftənin Günlərinə Görə Ümumi Satış",
+    x = "Həftənin Günü",
+    y = "Cəmi Satış (AZN)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+
+```
+
+
+**Şərh**:Həftənin əksər günlərində satışlar nisbətən stabil bir dəhlizdə (təxminən 300,000 – 470,000 AZN) hərəkət edir.Qrafikdə ən diqqətçəkən məqam Cümə (cümə) günüdür. Bu gün qeydə alınan satış məbləği (1,251,174 AZN) digər günlərin ortalamasından kəskin şəkildə fərqlənir.
+Anomaliyanın ölçüsü: Cümə günü edilən satış, həftənin digər günlərinin ortalamasından təxminən 3.4 dəfə çoxdur.
+
+
+ 
+> Günlük gəlir analizi
+
+```{r t4, echo=T, include=T, warning=F, error=F, message=F}
+
+
+df_trend <- my_data %>%
+  mutate(
+    rec_date = as.Date(rec_date),
+    ay_ad = format(rec_date, "%B") # Ay nömrəsi yerinə adını yazırıq (Aprel, May)
+  )
+
+
+daily_data <- df_trend %>%
+  group_by(rec_date, ay_ad) %>%
+  summarise(daily_total = sum(Total, na.rm = TRUE), .groups = "drop")
+
+ggplot(daily_data, aes(x = rec_date, y = daily_total)) +
+
+    geom_area(fill = "#5DADE2", alpha = 0.4) + 
+  geom_line(color = "#2E86C1", linewidth = 1) +
+
+    geom_smooth(method = "loess", color = "red", linetype = "dashed", se = FALSE, size = 0.5) +
+  facet_wrap(~ ay_ad, scales = "free_x") +
+
+    scale_y_continuous(labels = unit_format(unit = "M", scale = 1e-6)) +
+  labs(
+    title = "Satış Dinamikasının Zaman Üzrə Təhlili",
+    subtitle = "Aprel və May ayları üzrə günlük gəlir trendi və anomaliyalar",
+    x = "Tarix",
+    y = "Cəmi Gəlir (Milyon AZN)"
+  ) +
+  theme_bw() + 
+  theme(
+    strip.background = element_rect(fill = "#2E86C1"),
+    strip.text = element_text(color = "white", face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+```
+ 
+**Şərh**: Bu qrafik göstərir ki, 19 aprel tarixində satışlarda kəskin bir pik nöqtəsi (sıçrayış) yaşanmışdır. Bu hal sistem xətası deyil, həmin tarixdə həyata keçirilən irimiqyaslı bir kampaniyanın və ya mağazanın açılış günü kimi xüsusi bir hadisənin nəticəsi kimi qiymətləndirilməlidir. May ayı ərzində satışlar daha stabil və dövri (həftəlik dalğalanmalarla) davam etmişdir. May ayının sonuna doğru müşahidə olunan eniş trendi isə kampaniya effektinin azalması və ya mövsümi amillərlə izah oluna bilər.
+
+> Zərər edən məhsulların analizi 
+
+
+```{r t5, echo=T, include=T, warning=F, error=F, message=F}
+
+
+loss_products <- my_data %>%
+  group_by(product_name) %>%
+  summarise(margin = sum(profit_margin, na.rm = TRUE)) %>%
+  filter(margin < 0) %>%
+  arrange(margin) %>%
+  slice_head(n = 10)
+
+ggplot(loss_products, aes(x = reorder(product_name, margin), y = margin, fill = margin)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_gradient(low = "#4e0000", high = "#ff6666") +
+  labs(
+    title = "Maliyyə Zərərinə Səbəb Olan Top 10 Məhsul",
+    x = "Məhsul Adı",
+    y = "Toplam Zərər (Mənfi Marja)",
+    fill = "Zərər Miqdarı"
+  ) +
+  theme_light()
+
+```
+
+
+**Şərh**:Qrafikdə mənfəət marjası mənfi olan və şirkətin maliyyə itkisinə səbəb olan məhsul qrupları əks olunmuşdur. Analiz göstərir ki, bəzi məhsullarda zərər dərəcəsi -30%-ə qədər çatır ki, bu da həmin malların ya maya dəyərindən aşağı qiymətə satıldığını, ya da ticarət əməliyyatları zamanı yanlış qiymət strategiyasının tətbiq edildiyini sübut edir.
+
+
+
+> Qiymət Strategiyasında Anomal Kənarlaşmaların Tədqiqi
+
+```{r t6, echo=T, include=T, warning=F, error=F, message=F}
+
+library(ggplot2)
+library(dplyr)
+library(scales)
+
+top_invoices <- my_data %>% 
+  filter(Total >= 50000) %>% 
+  arrange(Total) %>% 
+  mutate(order = row_number()) # Sıra nömrəsini burada yaradırıq
+
+
+ggplot(top_invoices, aes(x = order, y = Total)) +
+  geom_segment(aes(xend = order, yend = 0), color = "grey70", size = 0.8) +
+
+    geom_point(color = "#e67e22", size = 4) +
+
+    geom_text(aes(label = paste0(round(Total/1000, 1), "K")), 
+            hjust = -0.2, size = 3.5, fontface = "bold") +
+
+    scale_y_continuous(labels = comma, expand = expansion(mult = c(0, 0.2))) +
+  scale_x_continuous(breaks = top_invoices$order, labels = top_invoices$product_name) +
+  coord_flip() + 
+  theme_minimal() +
+  labs(
+    title = "Qiymət Strategiyasında Təkli Transaksiya Kənarlaşmaları",
+    x = "Məhsul / Faktura",
+    y = "Məbləğ (AZN)"
+  )
+
+
+```
+
+**Şərh**:Mütləq Zirvə: 433,673 sətirlik təmizlənmiş data daxilində tək bir qəbzlə edilən ən yüksək satış 303,001 AZN (Stol-Stul) olaraq qeydə alınmışdır.
+
+İnstitusional Satışlar: 50K – 264K AZN aralığındakı kənarlaşmalar (Mebel, LG, Yamaha və s.) fərdi pərakəndə deyil, B2B (topdan) xarakterli əməliyyatlardır.
+
+Sistemli Anomaliyalar: "Xesteden Avans" qeydləri altında mütəmadi təkrarlanan yüksək məbləğli tranzaksiyalar xüsusi maliyyə seqmentini təmsil edir.
+
+
+
+**Qeydler**:Texniki Anomaliya: 9 milyon NA (Data xətası).
+
+Məntiqi Anomaliya: 300 minlik stol satışı (Miqdar xətası).
+
+Zaman Anomaliyası: Aprelin 20-dəki süni sıçrayış.
+
+Maliyyə Anomaliyası: -30% marja ilə satış (Zərər xətası).
+
+
+>Mənfəət Marjasının İfrat Nöqtələri
+
+```{r t7, echo=T, include=T, warning=F, error=F, message=F}
+
+
+margin_data <- my_data %>%
+  filter(!is.na(profit_margin))
+
+ggplot(margin_data, aes(x = profit_margin)) +
+
+    geom_density(fill = "#3498db", alpha = 0.3, color = "#2980b9") +
+  geom_vline(xintercept = -0.3, linetype = "dashed", color = "red", size = 1) +
+  geom_vline(xintercept = 1.0, linetype = "dashed", color = "darkgreen", size = 1) +
+  annotate("text", x = -0.35, y = 0.5, label = "Kritik Zərər", color = "red", angle = 90) +
+  annotate("text", x = 1.05, y = 0.5, label = "Şübhəli Qazanc (100%)", color = "darkgreen", angle = 90) +
+  scale_x_continuous(labels = scales::percent, limits = c(-0.5, 1.1)) +
+  labs(
+    title = "Mənfəət Marjasının Paylanma Analizi",
+    x = "Mənfəət Marjası (%)",
+    y = "Sıxlıq"
+  ) +
+  theme_minimal()
+
+universal_anomaly_table <- my_data %>%
+  filter(!is.na(profit_margin)) %>%
+  filter(profit_margin <= -0.1 | profit_margin >= 0.9) %>% 
+  group_by(product_name) %>%
+  summarise(
+    Satish_Qiymeti = max(unit_price, na.rm = TRUE),
+    Ortalama_Marja = mean(profit_margin, na.rm = TRUE),
+    Satis_Tezliyi = n(),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(Ortalama_Marja)) 
+
+universal_anomaly_table %>%
+  head(20) %>%
+  kable(caption = "Avtomatik Aşkarlanan Marja Anomaliyaları") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"))
+
+
+```
+**Şərh**:Mənfəət marjalarının əsas hissəsi 10%–35% intervalında cəmlənib və bu, biznesin əsasən stabil və orta səviyyəli gəlirlə işlədiyini göstərir. Paylanma sağa meyllidir, yəni yüksək marjalı satışlar var, amma nadir hallarda baş verir. Mənfi marja və 100% marja dəyərləri normal deyil və çox güman ki, sistem və ya məlumat daxil etmə xətası ilə bağlıdır.
+
+
+
+
+## Proqnoz və fərziyyələr 
+
+**Top 10 mağaza**
+
+```{r t8, echo=T, include=T, warning=F, error=F, message=F}
+
+
+top10_markets <- final_my_clean_data %>%
+  group_by(group) %>%                               
+  summarise(total_sales = sum(Total, na.rm = TRUE),  
+            .groups = "drop") %>%
+  arrange(desc(total_sales)) %>%                     
+  slice_head(n = 10)                                
+
+
+library(ggplot2)
+library(forcats)
+
+ggplot(top10_markets, aes(x = fct_reorder(group, total_sales, .desc = TRUE), y = total_sales)) +
+  geom_col(fill = "steelblue") +
+  labs(title = "Top 10 Markets by Total Sales", x = "Market", y = "Total Sales") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+```
+
+ >Satış obyektlərində ən çox gəlir gətirən məhsullar
+
+```{r t9, echo=T, include=T, warning=F, error=F, message=F}
+
+
+top_product_per_market <- final_my_clean_data %>%
+  group_by(group, product_name) %>%
+  summarise(
+    total_sales = sum(Total, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(group) %>%
+  slice_max(total_sales, n = 1, with_ties = FALSE)
+
+
+top_product_visual <- top_product_per_market %>%
+
+  mutate(display_name = paste0(product_name, " (", group, ")"))
+
+ggplot(top_product_visual, aes(x = reorder(display_name, total_sales), y = total_sales, fill = group)) +
+  geom_col() +
+  coord_flip() +
+
+    geom_text(aes(label = paste0(comma(total_sales), " AZN")), 
+            hjust = -0.1, size = 3, fontface = "bold") +
+
+    scale_fill_viridis_d(option = "mako", guide = "none") + 
+  scale_y_continuous(labels = comma, expand = expansion(mult = c(0, 0.3))) +
+  labs(
+    title = "Mağaza Qrupları Üzrə Lider Məhsullar",
+    x = "Məhsul və Mağaza Qrupu",
+    y = "Cəmi Satış (AZN)"
+  ) +
+  theme_minimal() +
+  theme(axis.text.y = element_text(size = 8))
+
+
+```
+
+**Şərh**:Qrafik göstərir ki, satışlar əsasən iki məhsul üzərində cəmlənib və onlar digərlərindən açıq şəkildə dominantdır. Ən yüksək satış PORTAGAL KQ məhsuluna aiddir və bu əsasən Bravo mağaza qrupunda formalaşır. İkinci yerdə isə PALL MALL NANO SILVER siqaret (Mağaza/Market) gəlir və o da yüksək dövriyyə yaradır. Digər məhsulların satışları isə bu iki liderlə müqayisədə xeyli aşağıdır.
+
+>Bağlanma ehtimalı yüksək olan 5 satış obyekti
+
+```{r t10, echo=T, include=T, warning=F, error=F, message=F}
+
+market_sales <- final_my_clean_data %>%
+  group_by(group) %>%
+  summarise(total_sales = sum(Total, na.rm = TRUE))
+
+
+worst_5_plot <- market_sales %>%
+  arrange(total_sales) %>%
+  slice(1:5)
+
+ggplot(worst_5_plot, aes(x = reorder(group, total_sales), y = total_sales, fill = total_sales)) +
+
+    geom_col(width = 0.7) +
+  
+  geom_text(aes(label = paste0(comma(total_sales), " AZN")), 
+            hjust = -0.1, size = 4, fontface = "bold", color = "#d63031") +
+  
+  coord_flip() +
+  
+  scale_fill_gradient(low = "#ff7675", high = "#d63031") +
+  
+  scale_y_continuous(labels = comma, expand = expansion(mult = c(0, 0.3))) +
+  
+  labs(
+    title = "Performansı Ən Aşağı Olan 5 Mağaza Qrupu",
+    x = NULL,
+    y = "Cəmi Satış Məbləği (AZN)"
+  ) +
+  
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold", size = 16, color = "#2d3436"),
+    axis.text.y = element_text(size = 11, face = "bold", color = "#2d3436"),
+    panel.grid.major.y = element_blank()
+  )
+  
+
+```
+
+
+>Pareto Analizi
+
+```{r t12, echo=T, include=T, warning=F, error=F, message=F}
+
+pareto_data <- final_my_clean_data %>%
+  group_by(group) %>%
+  summarise(total_sales = sum(Total, na.rm = TRUE)) %>%
+  arrange(desc(total_sales)) %>%
+  mutate(
+    cumulative_sales = cumsum(total_sales),
+    cumulative_perc = 100 * cumulative_sales / sum(total_sales),
+    status = ifelse(cumulative_perc <= 81, "Strateji (80%)", "Digər")
+  )
+
+ggplot(pareto_data, aes(x = fct_reorder(group, total_sales, .desc = TRUE))) +
+  geom_col(aes(y = total_sales, fill = status), alpha = 0.8) +
+  
+  geom_line(aes(y = cumulative_perc * max(total_sales)/100, group = 1), 
+            color = "#c0392b", size = 1.2) +
+  
+  geom_point(aes(y = cumulative_perc * max(total_sales)/100), 
+             color = "#c0392b", size = 2) +
+  
+  scale_fill_manual(values = c("Strateji (80%)" = "yellow", "Digər" = "darkgreen")) +
+  
+  scale_y_continuous(
+    name = "Cəmi Satış (AZN)",
+    labels = comma,
+    sec.axis = sec_axis(~ . / max(pareto_data$total_sales) * 100, name = "Kumulyativ Faiz (%)")
+  ) +
+  
+  labs(
+    title = "Mağaza Portfeli üzrə Pareto Analizi",
+    subtitle = "Satışların 80%-i hansı mağazalardan gəlir?",
+    x = "Mağaza Qrupu",
+    fill = "Mağaza Kateqoriyası"
+  ) +
+  
+  theme_minimal() +
+  theme(
+
+        axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1, size = 8), 
+    axis.title = element_text(face = "bold"),
+    legend.position = "top",
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+
+**Şərh**:Qrafikdəki ən kritik nöqtə Bravo mağazasıdır. O, təkbaşına satışların demək olar ki, yarısını (təxminən 45-50%) təşkil edir.
+Kritik Asılılıq: Satışların 80%-i cəmi iki-üç nöqtədən (Bravo və Mağaza/Market) gəlir. Bu o deməkdir ki, əgər Bravo-da hər hansı bir problem yaşansa, ümumi gəliriniz yarıbayarı azala bilər.
+
+Qrafikin sağ tərəfinə baxdıqda onlarla mağazanın (McDonalds, KFC, Pizza Hut, müxtəlif apteklər və s.) satışa töhfəsinin vizual olaraq sıfıra yaxın olduğunu görürük.Effektivlik Sualı: Siyahının sonundakı təxminən 20-25 mağaza ümumi gəlirin bəlkə də cəmi 1-2%-ni yaradır.
+
+Əvvəlki analizimizdə Cümə günü gördüyümüz kəskin artımın səbəbi indi daha aydın olur. Bravo və Mağaza/Market kimi iri pərakəndə zəncirləri ilə işlədiymniz üçün, həmin günlərdə baş verən iri həcmli mal qəbulları və ya həftəsonu kampaniyaları bu qrafikdəki kəskin fərqi yaradan əsas amildir.
+
+
+
+>Basket analizi
+
+```{r t14, echo=T, include=T, warning=F, error=F, message=F}
+
+
+product_share <- final_my_clean_data %>%
+  group_by(product_name) %>%
+  summarise(revenue = sum(Total, na.rm = TRUE)) %>%
+  mutate(share = (revenue / sum(revenue)) * 100) %>%
+  arrange(desc(revenue)) %>%
+  slice_head(n = 10)
+
+ggplot(product_share, aes(x = reorder(product_name, share), y = share)) +
+  geom_col(fill = "orange") +
+  coord_flip() +
+  geom_text(aes(label = paste0(round(share, 1), "%")), hjust = -0.1) +
+  labs(title = "Top 10 Məhsulun Ümumi Satışda Payı (%)",
+       x = "Məhsul Adı", y = "Pay (%)") +
+  theme_minimal()
+
+```
+
+
+**Şərh**:Top 10 siyahısına baxdıqda satışın nüvəsini "Təzə Qida" (Fresh) və "Əsas Qida" məhsullarının təşkil etdiyini görürük:
+Liderlər: Portagal, Toyuq file, Xiyar və Nur Çörəyi siyahının başında gəlir.
+Analitik Şərh: Bu məhsullar "Mağaza Trafiki" yaradan məhsullardır (Traffic Builders). Müştəri mağazaya çörək, toyuq və ya tərəvəz üçün girir. Siyahıda cəmi bir qeyri-qida məhsulu (Siqaret - 1.6%) var
+
+>Regressiya analizi
+
+```{r t15, echo=T, include=T, warning=F, error=F, message=F}
+
+reg_smart_clean <- final_my_clean_data %>%
+  group_by(product_name) %>%
+  summarise(
+    total_qnt = sum(qnt, na.rm = TRUE),
+    avg_margin = mean(profit_margin, na.rm = TRUE)
+  ) %>%
+
+    filter(total_qnt > 0 & total_qnt < quantile(total_qnt, 0.99))
+
+fit_margin_only <- lm(log(total_qnt) ~ avg_margin, data = reg_smart_clean)
+
+summary(fit_margin_only)
+
+# Diaqnostik Qrafiklər
+par(mfrow = c(2, 2))
+plot(fit_margin_only, 
+     col = "lightblue", 
+     lwd = 1.5, 
+     pch = 20, 
+     main = "Marja-Satış Modeli Analizi")
+```
+
+
+**Serh**:Analiz növü: Çoxfaktorlu Xətti Regressiya (Multiple Linear Regression).
+Asılı dəyişən: Satış Həcmi (total_qnt).
+Əsas tapıntı: avg_margin (marja) əmsalı -1257-dir. Bu o deməkdir ki, marjanın hər vahid artımı satış həcmində kəskin azalmaya səbəb olur.
+Statistik dürüstlük: P-value < 0.05 olduğu üçün modelimiz statistik cəhətdən əhəmiyyətlidir.
+
+
+## Fərziyyələr
+
+
+**Fərziyyə**: Marja Həssaslığı və Satış Həcmi Əlaqəsi
+
+Fərziyyə: Məhsulun üzərinə qoyulan mənfəət marjası (avg_margin) artdıqca, həmin məhsulun satış həcmi (total_qnt) statistik əhəmiyyətli dərəcədə azalır"
+
+Biznes Məntiqi: Müştərilər qiymət artımına (xüsusilə mağazanın öz qazanc payını artırmasına) qarşı yüksək həssaslıq göstərirlər.
+
+Gözlənilən Nəticə: Regressiya modelindəki mənfi əmsal ( -1257) bu fərziyyəni isbat edir.
+
+
+**Fərziyyə**: Səbət daxili Məhsul Asılılıqları (Complementary Goods)
+
+Fərziyyə: "Mağazada satışlar təsadüfi deyil; müəyyən məhsul qrupları arasında güclü korrelyasiya mövcuddur və onlar çox vaxt eyni səbət daxilində (pair-wise) alınır."
+
+Biznes Məntiqi: Bir məhsulun satışı digərinin satışını stimullaşdırır (məsələn: Çay və Şəkər).
+
+Gözlənilən Nəticə:Korrelyasiya matrisi və "Basket Analysis" nəticələri bu asılılıqların gücünü göstərir.
+
+
+**Fərziyyə**: Gəlir Paylanmasında Pareto Effekti
+
+Fərziyyə: "Mağaza portfelindəki məhsulların kiçik bir qismi (təxminən 20%-i) ümumi dövriyyənin və mənfəətin böyük hissəsini (80%-ni) təmin edir."
+
+Biznes Məntiqi: Bütün məhsullar mağaza üçün eyni dərəcədə strateji deyil; "Top" məhsulların idarəolunması ümumi performansa daha çox təsir edir.
+
+Gözlənilən Nəticə: Pareto (ABC) analizi vasitəsilə bu qeyri-bərabər paylanma isbat olunur.
+
+
+
+
+
+>Növbəti 3 ay üçün satış proqnozu
+
+```{r t16, echo=T, include=T, warning=F, error=F, message=F}
+
+library(dplyr)
+library(lubridate)
+
+monthly_sales <- final_my_clean_data %>%
+
+    mutate(month = floor_date(as.Date(rec_date), "month")) %>% 
+  group_by(month) %>%
+  summarise(total_revenue = sum(Total, na.rm = TRUE)) %>%
+  ungroup() %>%
+  filter(!is.na(month)) %>% 
+  mutate(month_index = row_number())
+
+model <- lm(total_revenue ~ month_index, data = monthly_sales)
+
+future_months <- data.frame(month_index = (max(monthly_sales$month_index) + 1):(max(monthly_sales$month_index) + 3))
+
+predictions <- predict(model, newdata = future_months)
+
+forecast_table <- data.frame(
+  "Ay" = c("İyun 2024", "İyul 2024", "Avqust 2024"),
+  "Proqnoz_Gəlir_AZN" = round(predictions, 2)
+)
+
+data.table(forecast_table)
+
+
+
+```
+
+
+**Şərh**:Hesablanmış proqnoz cədvəlinə əsasən, növbəti 3 ayda satış gəlirlərində müsbət artım trendi (və ya stabil dinamika) proqnozlaşdırılır. Bu nəticənin əsas səbəbləri aşağıdakılardır:
+
+Trendin Davamlılığı: Aprel və may aylarında müşahidə olunan satış həcmi model tərəfindən müsbət meyil kimi qəbul edilmişdir. Əgər xarici faktorlar (iqtisadi böhran, rəqib fəaliyyəti) dəyişməzsə, mövcud müştəri bazasının genişlənməsi gəliri artıracaqdır.
+
+Mövsümi Faktorlar: İyun-Avqust aylarında proqnozlaşdırılan artım, pərakəndə satış sektorundakı yay mövsümü aktivliyi və müəyyən məhsul qruplarına (məsələn, sərinləşdirici içkilər, mövsümi meyvələr) olan tələbatın artması ilə üst-üstə düşür.
+
+
+
+
+>KPI analizi
+
+```{r kpi, echo=T, include=T, warning=F, error=F, message=F}
+
+temp_total_qnt <- sum(final_my_clean_data$qnt, na.rm = TRUE)
+temp_pos_count <- length(unique(final_my_clean_data$pos))
+temp_sku_count <- length(unique(final_my_clean_data$product_name))
+temp_pos_sales <- aggregate(qnt ~ pos, data = final_my_clean_data, sum)
+temp_max_pos_share <- (max(temp_pos_sales$qnt) / temp_total_qnt) * 100
+
+KPI_Slayd_Cedveli <- data.frame(
+  Gosterici = c(
+    "Umumi Satis Miqdari",
+    "Aktiv Magaza Sayi (POS)",
+    "Mehsul Cesid Sayi (SKU)",
+    "Magaza Basina Orta Satis",
+    "Mehsul Basina Orta Satis",
+    "Lider Magazanin Payi (%)"
+  ),
+  Netice = c(
+    format(temp_total_qnt, big.mark = " "),
+    temp_pos_count,
+    temp_sku_count,
+    round(temp_total_qnt / temp_pos_count, 2),
+    round(temp_total_qnt / temp_sku_count, 2),
+    paste0(round(temp_max_pos_share, 2), " %")
+  )
+)
+
+knitr::kable(KPI_Slayd_Cedveli, align = "lc", caption = "Yekun Hesabat Göstericileri")
+
+
+```
+
+
+
+
+
+## Xülasə
+
+**xülasə**
+
+Bu hesabat 19 aprel – 31 may 2024-cü il tarixlərini əhabə edən 9.8 milyonluq satış məlumatlarının genişmiqyaslı analizini əhatə edir. Analiz zamanı məlumatların təmizlənməsi (Data Cleaning),join, anomaliyaların aşkar edilməsi, seqmentasiya və gələcək dövr üçün proqnozlaşdırma mərhələləri icra edilmişdir.
+
+
+
+**Məlumatın Keyfiyyəti və Təmizlənməsi**
+
+Xam datada müşahidə olunan 99%-lıq məlumat çatışmazlığı (NA) və pərakəndə ticarət məntiqinə uyğun olmayan 300,000 ədədlik təkli satışlar kimi anomaliyalar təmizlənmişdir. Analiz, statistik dürüstlük baxımından daha etibarlı olan 433,673 sətirlik təmizlənmiş baza üzərindən davam etdirilmişdir. Bu, dataya əsaslanan qərarların verilməsi üçün təmizləmə prosesinin nə dərəcədə kritik olduğunu sübut edir.
+
+
+**Proqnoz və Tövsiyələr**
+
+Zərərli Məhsulların İslahatı: Mənfi marja ilə satılan "Top 10" məhsulun satış qiyməti və ya maya dəyəri dərhal optimallaşdırılmalıdır.
+Mağaza Seqmentasiyası: Performansı ən aşağı olan 5 satış obyekti ("KFC", "JYSK" və s. qruplarındakı kiçik nöqtələr) rentabellilik baxımından yenidən qiymətləndirilməlidir.
+
+**Müştəri Səbət Analizi (Cross-Selling)**: 
+Top satışların analizindən aydın olur ki, müştəri trafiki əsasən "Fresh" (tərəvəz və çörək) məhsulları üzərindən formalaşır. Bu məhsullar "tətikləyici" rolunu oynayır və digər məhsulların satışını stimullaşdırır.
+
+**Qiymət Həssaslığı**: 
+Regressiya analizi ilə təsbit edilmişdir ki, mənfəət marjasının süni şəkildə artırılması satış həcmində kəskin azalmaya (-1257 əmsalı ilə) səbəb olur. Bu, müştərilərin qiymət dəyişikliyinə qarşı yüksək həssaslığa malik olduğunu və qiymət artımının satış həcmini ciddi şəkildə düşürə biləcəyini sübut edir.
+
+
+**Yekun**:
+Yekun olaraq, təmizlənmiş data üzərində aparılan bu analiz göstərir ki, şirkət sadəcə satış həcmini (revenue) deyil, həm də zərərli məhsul portfelini optimallaşdıraraq mənfəətlilik dərəcəsini qısa müddətdə 24%-dən daha yuxarı səviyyəyə qaldıra bilər.
+
+
+
+
+
